@@ -77,5 +77,31 @@ for name, u, marker in SITES:
     hist = hist[-2000:]
     up = round(100.0 * sum(h[1] for h in hist) / len(hist), 2)
     out.append({"name": name, "url": url, "ok": ok, "code": code, "ms": ms, "uptime": up, "why": why, "backend": has_be, "deployed": last_commit(url), "history": hist})
+
+def tree_check(name, url, tree_id):
+    ok, ms, code, why = False, None, 0, ""
+    t = time.time()
+    try:
+        code, html = get(url)
+        ms = int((time.time() - t) * 1000)
+        root = "https://giftree.pages.dev"
+        assets = [get(root + a)[0] for a in ("/app.js", "/sb.js")]
+        sb = get(root + "/sb.js")[1]
+        k = re.search(r"eyJ[A-Za-z0-9_.-]+", sb).group(0)
+        u = re.search(r"https://[a-z0-9]+\.supabase\.co", sb).group(0)
+        req = urllib.request.Request(u + "/rest/v1/rpc/xt_get_tree", data=json.dumps({"p_id": tree_id}).encode(),
+            headers={"apikey": k, "Authorization": "Bearer " + k, "Content-Type": "application/json", "User-Agent": "status-check"})
+        rows = json.loads(urllib.request.urlopen(req, timeout=20).read())
+        if code != 200 or 'id="tb"' not in html: why = "عنصر الشجرة مش موجود في الصفحة"
+        elif any(a != 200 for a in assets): why = "ملفات الموقع ناقصة"
+        elif not rows or rows[0].get("id") != tree_id: why = "الشجرة مش موجودة في قاعدة البيانات"
+        else: ok = True
+    except Exception as e:
+        code = getattr(e, "code", 0); why = "الشجرة مش بتتحمل"
+    hist = old.get(url, {}).get("history", [])
+    hist.append([now, 1 if ok else 0]); hist = hist[-2000:]
+    up = round(100.0 * sum(h[1] for h in hist) / len(hist), 2)
+    out.append({"name": name, "url": url, "ok": ok, "code": code, "ms": ms, "uptime": up, "why": why, "backend": True, "deployed": None, "history": hist})
+tree_check("شجرة هدايا مشتركة (عينة)", "https://giftree.pages.dev/t/4LV6MHLK", "4LV6MHLK")
 json.dump({"updated": now, "sites": out}, open("status.json", "w"), ensure_ascii=False)
 print(sum(1 for s in out if not s["ok"]), "down")
