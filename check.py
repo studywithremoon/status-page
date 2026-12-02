@@ -103,5 +103,30 @@ def tree_check(name, url, tree_id):
     up = round(100.0 * sum(h[1] for h in hist) / len(hist), 2)
     out.append({"name": name, "url": url, "ok": ok, "code": code, "ms": ms, "uptime": up, "why": why, "backend": True, "deployed": None, "history": hist})
 tree_check("شجرة هدايا مشتركة (عينة)", "https://giftree.pages.dev/t/4LV6MHLK", "4LV6MHLK")
+
+def db_deep_youth():
+    """Deep DB check for the youth site: call two public read-only functions, not only the REST root."""
+    name, url = "قاعدة اجتماع الشباب (فحص عميق)", B + "youth-meeting/"
+    ok, ms, code, why = False, None, 0, ""
+    t = time.time()
+    try:
+        code, html = get(url)
+        cfg = get(url + "config.js")[1]
+        k = re.search(r"(sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{30,})", cfg).group(1)
+        u = re.search(r"https://[a-z0-9]{15,25}\.supabase\.co", cfg).group(0)
+        def rpc(fn):
+            req = urllib.request.Request(u + "/rest/v1/rpc/" + fn, data=b"{}", headers={"apikey": k, "Authorization": "Bearer " + k, "Content-Type": "application/json", "User-Agent": "status-check"})
+            return json.loads(urllib.request.urlopen(req, timeout=20).read())
+        reg, daily = rpc("reg_status"), rpc("daily_info")
+        ms = int((time.time() - t) * 1000)
+        if "open" not in reg or "verse" not in daily: why = "دوال قاعدة البيانات رجعت رد غلط"
+        else: ok = True
+    except Exception as e:
+        code = getattr(e, "code", 0); why = "دوال قاعدة البيانات مش بتشتغل"
+    hist = old.get(url + "#db", {}).get("history", [])
+    hist.append([now, 1 if ok else 0]); hist = hist[-2000:]
+    up = round(100.0 * sum(h[1] for h in hist) / len(hist), 2)
+    out.append({"name": name, "url": url + "#db", "ok": ok, "code": code, "ms": ms, "uptime": up, "why": why, "backend": True, "deployed": None, "history": hist})
+db_deep_youth()
 json.dump({"updated": now, "sites": out}, open("status.json", "w"), ensure_ascii=False)
 print(sum(1 for s in out if not s["ok"]), "down")
