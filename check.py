@@ -1,53 +1,81 @@
-import json, time, urllib.request, os
+import json, time, urllib.request, os, re
 B = "https://studywithremoon.github.io/"
-SITES = [
- ("البورتفوليو (عربي)", B+"pf-q7m2x9k4/"),
- ("البورتفوليو (English)", B+"pf-q7m2x9k4/en/"),
- ("Remoon Portfolio", B+"remoon-portfolio/"),
- ("السيرة الذاتية", B+"cv/"),
- ("مذاكرة الفرقة الثانية", B+"term1/"),
- ("رفيق", B+"rafeeq/"),
- ("Today Skill", B+"ra-k7f3q9/"),
- ("CodeWithRemoon", B+"codewithremoon/"),
- ("أولى فني", B+"awwal-fani/"),
- ("شجرة الهدايا", "https://giftree.pages.dev/"),
- ("اجتماع الشباب", B+"youth-meeting/"),
- ("التوصيل السريع", B+"d-1d1a6a/"),
- ("سما 3D", B+"x7ba5c0db/"),
- ("ديمو مطعم", B+"demo-restaurant/"),
- ("ديمو حلاق", B+"demo-barber/"),
- ("ديمو عيادة", B+"demo-clinic/"),
- ("ديمو عقارات", B+"demo-realestate/"),
- ("ديمو بريميوم", B+"demo-premium/"),
- ("ديمو إكسسوارات", B+"demo-accessories/"),
- ("ديمو أسنان", B+"demo-dental/"),
- ("ديمو أسنان 2", B+"demo-dental-alt/"),
-]
+OWNER = "studywithremoon"
+SITES = [('البورتفوليو (عربي)', 'pf-q7m2x9k4/', 'Remoon Esam'), ('البورتفوليو (English)', 'pf-q7m2x9k4/en/', 'Remoon Esam'), ('Remoon Portfolio', 'remoon-portfolio/', 'Portfolio'), ('السيرة الذاتية', 'cv/', 'السيرة الذاتية'), ('مذاكرة الفرقة الثانية', 'term1/', 'مذاكرة الفرقة'), ('رفيق', 'rafeeq/', 'رفيق'), ('Today Skill', 'ra-k7f3q9/', 'Today Skill'), ('CodeWithRemoon', 'codewithremoon/', 'CodeWithRemoon'), ('أولى فني', 'awwal-fani/', 'أولى فني'), ('شجرة الهدايا', 'https://giftree.pages.dev/', 'الأمنيات'), ('اجتماع الشباب', 'youth-meeting/', 'اجتماع الشباب'), ('التوصيل السريع', 'd-1d1a6a/', 'التوصيل السريع'), ('سما 3D', 'x7ba5c0db/', 'سما'), ('ديمو مطعم', 'demo-restaurant/', 'مطعم'), ('ديمو حلاق', 'demo-barber/', 'حلاقة'), ('ديمو عيادة', 'demo-clinic/', 'عيادة'), ('ديمو عقارات', 'demo-realestate/', 'العقارية'), ('ديمو بريميوم', 'demo-premium/', 'نماذج مواقع'), ('ديمو إكسسوارات', 'demo-accessories/', 'عطور'), ('ديمو أسنان', 'demo-dental/', 'أسنان'), ('ديمو أسنان 2', 'demo-dental-alt/', 'أسنان')]
+TOKEN = os.environ.get("GITHUB_TOKEN")
+def get(url, headers=None, timeout=20):
+    h = {"User-Agent": "status-check"}
+    h.update(headers or {})
+    r = urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout)
+    return r.status, r.read().decode("utf-8", "replace")
+def api(path):
+    h = {"Accept": "application/vnd.github+json"}
+    if TOKEN: h["Authorization"] = "Bearer " + TOKEN
+    return json.loads(get("https://api.github.com" + path, h)[1])
+try:
+    REPOS = {r["name"] for r in api("/users/%s/repos?per_page=100" % OWNER)}
+except Exception:
+    REPOS = set()
+def last_commit(url):
+    if "github.io/" not in url: return None
+    path = url.split("github.io/")[1].strip("/").split("/")[0]
+    try:
+        if path in REPOS:
+            c = api("/repos/%s/%s/commits?per_page=1" % (OWNER, path))
+        else:
+            c = api("/repos/%s/%s.github.io/commits?per_page=1&path=%s" % (OWNER, OWNER, path))
+        d = c[0]["commit"]["committer"]["date"]
+        return int(time.mktime(time.strptime(d, "%Y-%m-%dT%H:%M:%SZ"))) - time.timezone
+    except Exception:
+        return None
+def backend(url, html):
+    """Check Supabase hosts used by the page (inline or config.js)."""
+    text = html
+    for src in re.findall(r'<script[^>]+src="([^"#?]*config[^"#?]*\.js)', html)[:2]:
+        try:
+            text += get(urllib.request.urljoin(url, src))[1]
+        except Exception:
+            pass
+    hosts = set(re.findall(r"https://[a-z0-9]{15,25}\.supabase\.co", text))
+    key = re.search(r"(sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]{30,})", text)
+    bad = []
+    for h in hosts:
+        try:
+            hd = {"apikey": key.group(1)} if key else {}
+            get(h + "/rest/v1/", hd, 15)
+        except urllib.error.HTTPError as e:
+            if e.code >= 500: bad.append(h)
+        except Exception:
+            bad.append(h)
+    return (len(hosts) > 0), bad
 old = {}
 if os.path.exists("status.json"):
     old = {s["url"]: s for s in json.load(open("status.json")).get("sites", [])}
 now = int(time.time())
 out = []
-for name, url in SITES:
-    ok, ms, code = False, None, 0
+for name, u, marker in SITES:
+    url = u if u.startswith("http") else B + u
+    ok, ms, code, html, why = False, None, 0, "", ""
     for attempt in range(2):
         t = time.time()
         try:
-            r = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "status-check"}), timeout=20)
-            body = r.read()
-            code = r.status
+            code, html = get(url)
             ms = int((time.time() - t) * 1000)
-            ok = code == 200 and len(body) > 500
+            ok = code == 200 and len(html) > 500 and marker in html
+            why = "" if ok else "المحتوى الأساسي مش موجود"
         except Exception as e:
-            code = getattr(e, "code", 0)
-            ms = None
-        if ok:
-            break
+            code = getattr(e, "code", 0); ms = None; why = "الموقع مش بيرد"
+        if ok: break
         time.sleep(3)
+    has_be, bad = (False, [])
+    if ok:
+        has_be, bad = backend(url, html)
+        if bad:
+            ok = False; why = "قاعدة البيانات واقعة"
     hist = old.get(url, {}).get("history", [])
     hist.append([now, 1 if ok else 0])
     hist = hist[-2000:]
     up = round(100.0 * sum(h[1] for h in hist) / len(hist), 2)
-    out.append({"name": name, "url": url, "ok": ok, "code": code, "ms": ms, "uptime": up, "history": hist})
+    out.append({"name": name, "url": url, "ok": ok, "code": code, "ms": ms, "uptime": up, "why": why, "backend": has_be, "deployed": last_commit(url), "history": hist})
 json.dump({"updated": now, "sites": out}, open("status.json", "w"), ensure_ascii=False)
 print(sum(1 for s in out if not s["ok"]), "down")
