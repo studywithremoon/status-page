@@ -11,6 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 check.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: |
           git config user.name "status-bot"
           git config user.email "status-bot@users.noreply.github.com"
