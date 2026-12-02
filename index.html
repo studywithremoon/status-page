@@ -1,0 +1,26 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>حالة المواقع | Remoon Esam</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b0b0d;color:#eee;font-family:system-ui,"Segoe UI",Tahoma,sans-serif}
+.w{max-width:860px;margin:0 auto;padding:24px 16px}
+h1{color:#d4af37;font-size:1.4rem;margin:0 0 6px}
+.top{border:1px solid #d4af37;border-radius:12px;padding:14px 16px;margin:14px 0 20px;background:#141416}
+.top b{display:block;font-size:1.1rem}.top span{color:#aaa;font-size:.85rem}
+.r{display:grid;grid-template-columns:1.6fr .8fr .8fr .8fr;gap:8px;align-items:center;padding:12px 4px;border-bottom:1px solid #222}
+.h{color:#d4af37;font-size:.8rem;border-bottom:1px solid #d4af37}
+.r a{color:#eee;text-decoration:none}.r small{display:block;color:#777;direction:ltr;text-align:right;font-size:.7rem;overflow:hidden;text-overflow:ellipsis}
+.s{font-weight:700}.ok{color:#4cd37b}.bad{color:#ff5a5a}.n{direction:ltr;text-align:right}
+@media(max-width:560px){.r{grid-template-columns:1.4fr .7fr .7fr .7fr;font-size:.8rem}}
+</style></head><body><div class="w"><h1>حالة المواقع</h1>
+<div class="top"><b id="sum">جارٍ التحميل…</b><span id="upd"></span></div>
+<div class="r h"><div>الموقع</div><div>الحالة</div><div>سرعة الرد</div><div>نسبة التشغيل</div></div>
+<div id="rows"></div></div>
+<script>
+fetch("status.json?t="+Date.now()).then(r=>r.json()).then(d=>{
+const down=d.sites.filter(s=>!s.ok).length;
+document.getElementById("sum").textContent=down?("المواقع الواقعة: "+down):"كل المواقع شغالة";
+document.getElementById("sum").className=down?"bad":"ok";
+const t=new Date(d.updated*1000).toLocaleString("ar-EG",{timeZone:"Africa/Cairo",dateStyle:"medium",timeStyle:"short"});
+document.getElementById("upd").textContent="آخر تحديث: "+t;
+document.getElementById("rows").innerHTML=d.sites.map(s=>`<div class="r"><div><a href="${s.url}">${s.name}</a><small>${s.url.replace("https://","")}</small></div><div class="s ${s.ok?"ok":"bad"}">${s.ok?"شغال":"واقع"}</div><div class="n">${s.ms==null?"—":s.ms+" ms"}</div><div class="n">${s.uptime}%</div></div>`).join("");
+}).catch(()=>{document.getElementById("sum").textContent="تعذر التحميل"});
+</script></body></html>
