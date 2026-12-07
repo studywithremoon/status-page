@@ -1,0 +1,16 @@
+title = "remoon sites"
+[extend]
+useDefault = true
+
+# Keys that are public by design in client-side code. Anything else fails the build.
+[[allowlists]]
+description = "public client-side keys"
+regexTarget = "match"
+regexes = [
+  '''sb_publishable_[A-Za-z0-9_\-]+''',
+  '''[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}''',
+  '''eyJhbGciOiJIUzI1NiIs[A-Za-z0-9_.\-]+''',
+]
+paths = [
+  '''(^|/)node_modules/''',
+]
