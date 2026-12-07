@@ -1,0 +1,54 @@
+name: security-scan
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Blocking guard - service_role JWT in history
+        run: |
+          git log -p --all \
+            | grep -oE 'eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' \
+            | sort -u > /tmp/jwts.txt || true
+          python3 - <<'PY'
+          import base64, json, sys
+          bad = []
+          for tok in open('/tmp/jwts.txt').read().split():
+              try:
+                  p = tok.split('.')[1]
+                  p += '=' * (-len(p) % 4)
+                  d = json.loads(base64.urlsafe_b64decode(p))
+              except Exception:
+                  continue
+              if d.get('role') == 'service_role':
+                  bad.append(d.get('ref', 'unknown'))
+          if bad:
+              print('::error::service_role key found in git history')
+              sys.exit(1)
+          print('no service_role key in history')
+          PY
+
+      - name: Gitleaks (full git history, blocking)
+        run: |
+          curl -sL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 1 -v
+
+      - name: Semgrep OSS
+        run: |
+          python3 -m pip install --quiet semgrep
+          semgrep scan --config=p/default --metrics=off --quiet || true
+
+      - name: Trivy (secrets + misconfig)
+        run: |
+          curl -sL https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz | tar -xz trivy
+          ./trivy fs --scanners secret,misconfig --skip-db-update --exit-code 0 .
